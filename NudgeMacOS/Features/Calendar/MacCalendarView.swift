@@ -125,6 +125,7 @@ struct MacCalendarView: View {
     }
 
     private func deleteEvent(_ event: MacEvent) {
+        MacAlarmService.shared.cancelAlarmForEvent(event)
         MacSupabaseSyncService.shared.deleteCalendarEvent(id: event.id)
         modelContext.delete(event)
     }

@@ -5,6 +5,12 @@ import SwiftData
 struct NudgeMacOSApp: App {
     @StateObject private var authService = MacAuthService.shared
 
+    init() {
+        Task {
+            await MacAlarmService.shared.requestAuthorization()
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             AppRootView()

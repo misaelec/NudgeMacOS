@@ -55,6 +55,9 @@ final class MacEvent {
     var meetingLink: String?
     var hasAlarm: Bool = false
     var alarmOffsets: [Int] = []
+    var hasSystemAlarm: Bool = false
+    var systemAlarmOffset: Int = 0   // 0 = at event time, n = n minutes before
+    var systemAlarmId: String? = nil // UNUserNotificationCenter identifier
     var calendarId: String?   // "google" for Google-synced events
     var isAllDay: Bool = false
     var createdAt: Date = Date()
