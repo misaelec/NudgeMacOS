@@ -7,6 +7,9 @@ enum NavSection: String, CaseIterable, Identifiable {
     case calendar = "Calendar"
     case focus = "Focus"
     case journal = "Journal"
+    case objectives = "Objectives"
+    case fears = "Fear-Setting"
+    case statistics = "Statistics"
     case chat = "AI Chat"
     case settings = "Settings"
 
@@ -19,6 +22,9 @@ enum NavSection: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .focus: return "timer"
         case .journal: return "book.pages"
+        case .objectives: return "target"
+        case .fears: return "shield.lefthalf.filled"
+        case .statistics: return "chart.bar"
         case .chat: return "sparkles"
         case .settings: return "gearshape"
         }
@@ -85,6 +91,9 @@ struct AppRootView: View {
         case .calendar: MacCalendarView()
         case .focus: MacFocusView()
         case .journal: MacJournalView()
+        case .objectives: MacObjectivesView()
+        case .fears: MacFearView()
+        case .statistics: MacStatisticsView()
         case .chat: MacChatView()
         case .settings: MacSettingsView()
         }

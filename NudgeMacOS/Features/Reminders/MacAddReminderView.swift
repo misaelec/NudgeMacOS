@@ -4,12 +4,14 @@ import SwiftData
 struct MacAddReminderView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Query(sort: \MacTag.name, order: .forward) private var allTags: [MacTag]
 
     @State private var title = ""
     @State private var notes = ""
     @State private var hasDueDate = false
     @State private var dueDate = Date()
     @State private var priority = 0
+    @State private var selectedTagIds: Set<UUID> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -61,6 +63,44 @@ struct MacAddReminderView: View {
                 }
             }
 
+            // Tags section
+            if !allTags.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Tags")
+                        .font(NudgeFont.callout())
+                        .foregroundStyle(Color.nudgeSecondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(allTags) { tag in
+                                let isSelected = selectedTagIds.contains(tag.id)
+                                Button {
+                                    if isSelected {
+                                        selectedTagIds.remove(tag.id)
+                                    } else {
+                                        selectedTagIds.insert(tag.id)
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        if isSelected {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 9, weight: .bold))
+                                        }
+                                        Text(tag.name)
+                                            .font(NudgeFont.caption())
+                                    }
+                                    .foregroundStyle(isSelected ? .white : Color(hex: tag.colorHex))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(isSelected ? Color(hex: tag.colorHex) : Color(hex: tag.colorHex).opacity(0.15))
+                                    .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer()
 
             HStack {
@@ -75,7 +115,7 @@ struct MacAddReminderView: View {
             }
         }
         .padding(24)
-        .frame(width: 420, height: 380)
+        .frame(width: 420, height: allTags.isEmpty ? 380 : 440)
         .background(Color.nudgeBackground)
     }
 
@@ -89,8 +129,16 @@ struct MacAddReminderView: View {
             dueDate: hasDueDate ? dueDate : nil,
             priority: priority
         )
+
+        // Assign selected tags
+        if !selectedTagIds.isEmpty {
+            let selectedTags = allTags.filter { selectedTagIds.contains($0.id) }
+            reminder.tags = selectedTags
+        }
+
         modelContext.insert(reminder)
         MacSupabaseSyncService.shared.saveReminder(reminder)
+        MacNotificationService.shared.scheduleReminderNotification(reminder)
         dismiss()
     }
 }

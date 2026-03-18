@@ -18,7 +18,9 @@ final class MacSupabaseSyncService {
         async let r: Void = fetchReminders(context: context)
         async let e: Void = fetchCalendarEvents(context: context)
         async let j: Void = fetchJournalEntries(context: context)
-        _ = await (r, e, j)
+        async let o: Void = fetchObjectives(context: context)
+        async let f: Void = fetchFearObjectives(context: context)
+        _ = await (r, e, j, o, f)
     }
 
     // MARK: - Reminders
@@ -192,6 +194,216 @@ final class MacSupabaseSyncService {
         Task { await upsert(table: "focus_sessions", body: body) }
     }
 
+    // MARK: - Objectives
+
+    private struct SBObjective: Decodable {
+        let id: String
+        let title: String
+        let description: String?
+        let category: String?
+        let priority: String?
+        let status: String?
+        let target_date: String?
+        let completed_date: String?
+        let created_at: String
+        let updated_at: String?
+    }
+
+    private struct SBKeyResult: Decodable {
+        let id: String
+        let objective_id: String
+        let title: String
+        let current_value: Double?
+        let target_value: Double?
+        let unit: String?
+        let is_completed: Bool?
+        let created_at: String
+    }
+
+    func fetchObjectives(context: ModelContext) async {
+        guard let userId = userId else { return }
+        guard let url = URL(string: "\(base)/objectives?user_id=eq.\(userId)&order=created_at.desc") else { return }
+        guard let rows = await get(url: url, type: [SBObjective].self) else { return }
+
+        let existing = (try? context.fetch(FetchDescriptor<MacObjective>())) ?? []
+        let existingIds = Set(existing.map { $0.id.uuidString })
+
+        for row in rows {
+            guard !existingIds.contains(row.id) else { continue }
+            let obj = MacObjective(title: row.title)
+            obj.id = UUID(uuidString: row.id) ?? UUID()
+            obj.objectiveDescription = row.description ?? ""
+            obj.category = row.category ?? "personal"
+            obj.priority = row.priority ?? "medium"
+            obj.status = row.status ?? "notStarted"
+            obj.targetDate = parseDate(row.target_date)
+            obj.completedDate = parseDate(row.completed_date)
+            obj.createdAt = parseDate(row.created_at) ?? Date()
+            obj.updatedAt = parseDate(row.updated_at) ?? Date()
+            context.insert(obj)
+
+            // Fetch key results for this objective
+            await fetchKeyResults(for: obj, context: context)
+        }
+    }
+
+    private func fetchKeyResults(for objective: MacObjective, context: ModelContext) async {
+        guard let url = URL(string: "\(base)/key_results?objective_id=eq.\(objective.id.uuidString)&order=created_at.asc") else { return }
+        guard let rows = await get(url: url, type: [SBKeyResult].self) else { return }
+
+        var krs: [MacKeyResult] = []
+        for row in rows {
+            let kr = MacKeyResult(title: row.title)
+            kr.id = UUID(uuidString: row.id) ?? UUID()
+            kr.currentValue = row.current_value ?? 0
+            kr.targetValue = row.target_value ?? 100
+            kr.unit = row.unit ?? "%"
+            kr.isCompleted = row.is_completed ?? false
+            kr.createdAt = parseDate(row.created_at) ?? Date()
+            context.insert(kr)
+            krs.append(kr)
+        }
+        if !krs.isEmpty {
+            objective.keyResults = krs
+        }
+    }
+
+    func saveObjective(_ obj: MacObjective) {
+        guard let userId = userId else { return }
+        let body: [String: Any] = [
+            "id": obj.id.uuidString,
+            "user_id": userId,
+            "title": obj.title,
+            "description": obj.objectiveDescription,
+            "category": obj.category,
+            "priority": obj.priority,
+            "status": obj.status,
+            "target_date": obj.targetDate?.iso8601 as Any,
+            "completed_date": obj.completedDate?.iso8601 as Any,
+            "updated_at": Date().iso8601,
+        ]
+        Task {
+            await upsert(table: "objectives", body: body)
+            // Upsert key results
+            if let krs = obj.keyResults {
+                for kr in krs {
+                    let krBody: [String: Any] = [
+                        "id": kr.id.uuidString,
+                        "objective_id": obj.id.uuidString,
+                        "title": kr.title,
+                        "current_value": kr.currentValue,
+                        "target_value": kr.targetValue,
+                        "unit": kr.unit,
+                        "is_completed": kr.isCompleted,
+                    ]
+                    await upsert(table: "key_results", body: krBody)
+                }
+            }
+        }
+    }
+
+    func deleteObjective(id: UUID) {
+        Task {
+            await delete(table: "key_results", column: "objective_id", value: id.uuidString)
+            await delete(table: "objectives", id: id.uuidString)
+        }
+    }
+
+    // MARK: - Fear Objectives
+
+    private struct SBFearObjective: Decodable {
+        let id: String
+        let fear: String
+        let prevention: String?
+        let repair: String?
+        let status: String?
+        let created_at: String
+        let updated_at: String?
+    }
+
+    private struct SBFearActionStep: Decodable {
+        let id: String
+        let fear_objective_id: String
+        let title: String
+        let is_completed: Bool?
+        let created_at: String
+    }
+
+    func fetchFearObjectives(context: ModelContext) async {
+        guard let userId = userId else { return }
+        guard let url = URL(string: "\(base)/fear_objectives?user_id=eq.\(userId)&order=created_at.desc") else { return }
+        guard let rows = await get(url: url, type: [SBFearObjective].self) else { return }
+
+        let existing = (try? context.fetch(FetchDescriptor<MacFearObjective>())) ?? []
+        let existingIds = Set(existing.map { $0.id.uuidString })
+
+        for row in rows {
+            guard !existingIds.contains(row.id) else { continue }
+            let fear = MacFearObjective(fear: row.fear)
+            fear.id = UUID(uuidString: row.id) ?? UUID()
+            fear.preventWhat = row.prevention ?? ""
+            fear.repairWhat = row.repair ?? ""
+            fear.status = row.status ?? "identified"
+            fear.createdAt = parseDate(row.created_at) ?? Date()
+            fear.updatedAt = parseDate(row.updated_at) ?? Date()
+            context.insert(fear)
+
+            await fetchFearActionSteps(for: fear, context: context)
+        }
+    }
+
+    private func fetchFearActionSteps(for fear: MacFearObjective, context: ModelContext) async {
+        guard let url = URL(string: "\(base)/fear_action_steps?fear_objective_id=eq.\(fear.id.uuidString)&order=created_at.asc") else { return }
+        guard let rows = await get(url: url, type: [SBFearActionStep].self) else { return }
+
+        var steps: [MacFearActionStep] = []
+        for row in rows {
+            let step = MacFearActionStep(title: row.title)
+            step.id = UUID(uuidString: row.id) ?? UUID()
+            step.isCompleted = row.is_completed ?? false
+            step.createdAt = parseDate(row.created_at) ?? Date()
+            context.insert(step)
+            steps.append(step)
+        }
+        if !steps.isEmpty {
+            fear.actionSteps = steps
+        }
+    }
+
+    func saveFearObjective(_ fear: MacFearObjective) {
+        guard let userId = userId else { return }
+        let body: [String: Any] = [
+            "id": fear.id.uuidString,
+            "user_id": userId,
+            "fear": fear.fear,
+            "prevention": fear.preventWhat,
+            "repair": fear.repairWhat,
+            "status": fear.status,
+            "updated_at": Date().iso8601,
+        ]
+        Task {
+            await upsert(table: "fear_objectives", body: body)
+            if let steps = fear.actionSteps {
+                for step in steps {
+                    let stepBody: [String: Any] = [
+                        "id": step.id.uuidString,
+                        "fear_objective_id": fear.id.uuidString,
+                        "title": step.title,
+                        "is_completed": step.isCompleted,
+                    ]
+                    await upsert(table: "fear_action_steps", body: stepBody)
+                }
+            }
+        }
+    }
+
+    func deleteFearObjective(id: UUID) {
+        Task {
+            await delete(table: "fear_action_steps", column: "fear_objective_id", value: id.uuidString)
+            await delete(table: "fear_objectives", id: id.uuidString)
+        }
+    }
+
     // MARK: - HTTP Helpers
 
     private func get<T: Decodable>(url: URL, type: T.Type) async -> T? {
@@ -220,7 +432,11 @@ final class MacSupabaseSyncService {
     }
 
     private func delete(table: String, id: String) async {
-        guard let url = URL(string: "\(base)/\(table)?id=eq.\(id)") else { return }
+        await delete(table: table, column: "id", value: id)
+    }
+
+    private func delete(table: String, column: String, value: String) async {
+        guard let url = URL(string: "\(base)/\(table)?\(column)=eq.\(value)") else { return }
         var request = URLRequest(url: url)
         request.httpMethod = "DELETE"
         request.setValue(anonKey, forHTTPHeaderField: "apikey")

@@ -4,11 +4,13 @@ import SwiftData
 struct MacFocusView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \MacFocusSession.completedAt, order: .reverse) private var sessions: [MacFocusSession]
+    @Query(filter: #Predicate<MacReminder> { !$0.isCompleted }) private var pendingReminders: [MacReminder]
 
     @State private var mode: FocusMode = .pomodoro
     @State private var timerState: TimerState = .idle
     @State private var secondsRemaining: Int = 25 * 60
     @State private var timer: Timer?
+    @State private var dockBadgeTimer: Timer?
     @State private var currentRound = 1
     @State private var totalRounds = 4
 
@@ -145,8 +147,16 @@ struct MacFocusView: View {
                     .foregroundStyle(.white)
 
                 HStack(spacing: 12) {
-                    MiniStatCard(title: "This week", value: "\(sessions.filter { Calendar.current.date(byAdding: .weekOfYear, value: -1, to: Date())! <= $0.completedAt }.count)", subtitle: "sessions")
-                    MiniStatCard(title: "Focus time", value: String(format: "%.1fh", Double(thisWeekMinutes) / 60), subtitle: "this week")
+                    MiniStatCard(
+                        title: "This week",
+                        value: "\(sessions.filter { Calendar.current.date(byAdding: .weekOfYear, value: -1, to: Date())! <= $0.completedAt }.count)",
+                        subtitle: "sessions"
+                    )
+                    MiniStatCard(
+                        title: "Focus time",
+                        value: String(format: "%.1fh", Double(thisWeekMinutes) / 60),
+                        subtitle: "this week"
+                    )
                 }
 
                 Text("Recent Sessions")
@@ -188,22 +198,32 @@ struct MacFocusView: View {
             .background(Color.nudgeBackground)
         }
         .navigationTitle("Focus")
+        .onDisappear {
+            // Restore dock badge to pending reminders when leaving focus
+            if timerState != .idle {
+                restoreDockBadge()
+            }
+        }
     }
 
     private func startTimer() {
         timerState = .running
         scheduleTimer()
+        startDockBadgeUpdates()
     }
 
     private func pauseTimer() {
         timerState = .paused
         timer?.invalidate()
         timer = nil
+        stopDockBadgeUpdates()
+        restoreDockBadge()
     }
 
     private func resumeTimer() {
         timerState = .running
         scheduleTimer()
+        startDockBadgeUpdates()
     }
 
     private func stopTimer() {
@@ -211,6 +231,8 @@ struct MacFocusView: View {
         timer = nil
         timerState = .idle
         secondsRemaining = mode.seconds
+        stopDockBadgeUpdates()
+        restoreDockBadge()
     }
 
     private func scheduleTimer() {
@@ -227,6 +249,7 @@ struct MacFocusView: View {
         timer?.invalidate()
         timer = nil
         timerState = .idle
+        stopDockBadgeUpdates()
 
         if mode == .pomodoro {
             let session = MacFocusSession(durationMinutes: 25)
@@ -245,6 +268,7 @@ struct MacFocusView: View {
         }
 
         secondsRemaining = mode.seconds
+        restoreDockBadge()
         NSSound.beep()
     }
 
@@ -262,6 +286,30 @@ struct MacFocusView: View {
             mode = .pomodoro
         }
         secondsRemaining = mode.seconds
+    }
+
+    // MARK: - Dock Badge
+
+    private func startDockBadgeUpdates() {
+        updateFocusDockBadge()
+        dockBadgeTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
+            updateFocusDockBadge()
+        }
+    }
+
+    private func stopDockBadgeUpdates() {
+        dockBadgeTimer?.invalidate()
+        dockBadgeTimer = nil
+    }
+
+    private func updateFocusDockBadge() {
+        let m = secondsRemaining / 60
+        let s = secondsRemaining % 60
+        NSApp.dockTile.badgeLabel = String(format: "%02d:%02d", m, s)
+    }
+
+    private func restoreDockBadge() {
+        AppDelegate.shared?.updateDockBadge(count: pendingReminders.count)
     }
 }
 

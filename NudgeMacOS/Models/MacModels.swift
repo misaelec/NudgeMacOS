@@ -138,3 +138,93 @@ final class MacFocusSession {
         self.durationMinutes = durationMinutes
     }
 }
+
+// MARK: - Objective (OKR)
+
+@Model
+final class MacObjective {
+    @Attribute(.unique) var id: UUID = UUID()
+    var title: String
+    var objectiveDescription: String = ""
+    var category: String = "personal"   // career/health/personal/financial/relationships/learning/creative/other
+    var priority: String = "medium"     // high/medium/low
+    var status: String = "notStarted"   // notStarted/inProgress/atRisk/completed/abandoned
+    var startDate: Date = Date()
+    var targetDate: Date?
+    var completedDate: Date?
+    var keyResults: [MacKeyResult]?
+    var createdAt: Date = Date()
+    var updatedAt: Date = Date()
+
+    init(title: String) {
+        self.title = title
+    }
+
+    var progress: Double {
+        guard let krs = keyResults, !krs.isEmpty else { return 0 }
+        let avg = krs.map { $0.progress }.reduce(0, +) / Double(krs.count)
+        return avg
+    }
+}
+
+// MARK: - Key Result
+
+@Model
+final class MacKeyResult {
+    @Attribute(.unique) var id: UUID = UUID()
+    var title: String
+    var currentValue: Double = 0
+    var targetValue: Double = 100
+    var unit: String = "%"
+    var isCompleted: Bool = false
+    var createdAt: Date = Date()
+
+    init(title: String) {
+        self.title = title
+    }
+
+    var progress: Double {
+        guard targetValue > 0 else { return 0 }
+        return min(max(currentValue / targetValue, 0), 1)
+    }
+}
+
+// MARK: - Fear Objective
+
+@Model
+final class MacFearObjective {
+    @Attribute(.unique) var id: UUID = UUID()
+    var fear: String
+    var preventWhat: String = ""
+    var repairWhat: String = ""
+    var status: String = "identified"  // identified/inProgress/resolved/dismissed
+    var actionSteps: [MacFearActionStep]?
+    var createdAt: Date = Date()
+    var updatedAt: Date = Date()
+
+    init(fear: String) {
+        self.fear = fear
+    }
+
+    var completedStepCount: Int {
+        actionSteps?.filter { $0.isCompleted }.count ?? 0
+    }
+
+    var totalStepCount: Int {
+        actionSteps?.count ?? 0
+    }
+}
+
+// MARK: - Fear Action Step
+
+@Model
+final class MacFearActionStep {
+    @Attribute(.unique) var id: UUID = UUID()
+    var title: String
+    var isCompleted: Bool = false
+    var createdAt: Date = Date()
+
+    init(title: String) {
+        self.title = title
+    }
+}
